@@ -1,5 +1,6 @@
 package pwr.pim.clickergame.game
 
+import android.content.Context
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -8,6 +9,11 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.setValue
 import kotlin.random.Random
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import pwr.pim.clickergame.R
 
 enum class CharacterEvolutionStage(val drawableRes: Int) {
@@ -23,7 +29,10 @@ enum class CharacterEvolutionStage(val drawableRes: Int) {
 
 data class DressUp(val id: String, val name: String, val slot: String, val drawableRes: Int, val cost: Int)
 
-class GameEngine {
+class GameEngine(context: Context? = null) {
+    private val preferences = context?.let { GamePreferences(it) }
+    private val coroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
     var score by mutableDoubleStateOf(0.0)
         private set
     var coins by mutableIntStateOf(0)
@@ -55,11 +64,58 @@ class GameEngine {
         put("buty", R.drawable.shoes1)
         put("fryzury", R.drawable.hair1)
         put("okulary", R.drawable.glasses1)
-        put("oczy", R.drawable.eyes1)}
+        put("oczy", R.drawable.eyes1)
+    }
+
+    init {
+        context?.let { ctx ->
+            // what is this sorcery i hate android so much
+            val prefs = GamePreferences(ctx)
+            CoroutineScope(Dispatchers.Main + SupervisorJob()).launch {prefs.scoreFlow.collect {score = it}}
+            CoroutineScope(Dispatchers.Main + SupervisorJob()).launch {prefs.coinsFlow.collect {coins = it}}
+            CoroutineScope(Dispatchers.Main + SupervisorJob()).launch {
+                prefs.upgradeLevelsFlow.collect { levels ->
+                    if (levels.isNotEmpty()) {
+                        upgradeLevels.clear()
+                        upgradeLevels.putAll(levels)
+                    }
+                }
+            }
+            CoroutineScope(Dispatchers.Main + SupervisorJob()).launch {
+                prefs.unlockedClothesFlow.collect { unlocked ->
+                    if (unlocked.isNotEmpty()) {
+                        unlockedClothesIds.clear()
+                        unlockedClothesIds.addAll(unlocked)
+                    }
+                }
+            }
+            CoroutineScope(Dispatchers.Main + SupervisorJob()).launch {
+                prefs.characterSpritesFlow.collect { sprites ->
+                    if (sprites.isNotEmpty()) {
+                        characterSprites.clear()
+                        characterSprites.putAll(sprites)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun saveData() {
+        preferences?.let { prefs ->
+            coroutineScope.launch {
+                prefs.saveScore(score)
+                prefs.saveCoins(coins)
+                prefs.saveUpgradeLevels(upgradeLevels)
+                prefs.saveUnlockedClothes(unlockedClothesIds)
+                prefs.saveCharacterSprites(characterSprites)
+            }
+        }
+    }
 
     fun buyAndEquipClothes(item: DressUp): Boolean {
         if (unlockedClothesIds.contains(item.id)) {
             characterSprites[item.slot] = item.drawableRes
+            saveData()
             return true
         }
         // buy with coins
@@ -67,10 +123,12 @@ class GameEngine {
             coins -= item.cost
             unlockedClothesIds.add(item.id)
             characterSprites[item.slot] = item.drawableRes
+            saveData()
             return true
         }
         return false
     }
+
     val availableUpgrades = listOf(
         UpgradeDefinition(
             id = "flat_click",
@@ -180,6 +238,7 @@ class GameEngine {
             coins += (newScoreInt / 10) - (oldScoreInt / 10)
         }
 
+        saveData()
         return isCrit
     }
 
@@ -192,6 +251,7 @@ class GameEngine {
             if ((newScoreInt / 10) > (oldScoreInt / 10)) {
                 coins += (newScoreInt / 10) - (oldScoreInt / 10)
             }
+            saveData()
         }
     }
 
@@ -212,6 +272,7 @@ class GameEngine {
             if (definition.type == UpgradeType.CHARACTER_EVOLUTION) {
                 characterEvolutionLevel = (currentLevel + 1).coerceAtMost(CharacterEvolutionStage.entries.size - 1)
             }
+            saveData()
             return true
         }
         return false
@@ -223,5 +284,6 @@ class GameEngine {
         val newScoreInt = score.toInt()
         if ((newScoreInt / 10) > (oldScoreInt / 10)) {coins += (newScoreInt / 10) - (oldScoreInt / 10)}
         coins += whackedCount * 3
+        saveData()
     }
 }

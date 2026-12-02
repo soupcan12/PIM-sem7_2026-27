@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
@@ -49,7 +50,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun ClickergameApp() {
     var currentDestination by rememberSaveable { mutableStateOf(AppDestinations.HOME) }
-    val gameEngine = remember { GameEngine() }
+    val context = LocalContext.current
+    val gameEngine = remember { GameEngine(context.applicationContext) }
 
     // Passive income ticker loop
     LaunchedEffect(Unit) {
